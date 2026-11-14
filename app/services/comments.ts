@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { db } from '~/lib/db.server'
+import { Prisma } from '@prisma-client/generated'
+import { NotFoundError } from '~/lib/errors'
 
 const addCommentPayloadSchema = z.object({
 	comment: z.string().min(1),
@@ -10,10 +12,12 @@ const addCommentPayloadSchema = z.object({
 const editCommentPayloadSchema = z.object({
 	commentId: z.string(),
 	newText: z.string().min(1),
+	userId: z.string(),
 })
 
 const deleteCommentPayloadSchema = z.object({
 	commentId: z.string(),
+	userId: z.string(),
 })
 
 type AddCommentPayload = z.infer<typeof addCommentPayloadSchema>
@@ -43,12 +47,20 @@ export const editComment = async (payload: EditCommentPayload) => {
 		await db.comment.update({
 			where: {
 				id: parsedPayload.commentId,
+				userId: parsedPayload.userId,
 			},
 			data: {
 				text: parsedPayload.newText,
 			},
 		})
 	} catch (error) {
+		if (
+			error instanceof Prisma.PrismaClientKnownRequestError &&
+			error.code === 'P2025'
+		) {
+			throw new NotFoundError('Comment not found', { cause: error })
+		}
+
 		throw error
 	}
 }
@@ -60,9 +72,17 @@ export const deleteComment = async (payload: DeleteCommentPayload) => {
 		await db.comment.delete({
 			where: {
 				id: parsedPayload.commentId,
+				userId: parsedPayload.userId,
 			},
 		})
 	} catch (error) {
+		if (
+			error instanceof Prisma.PrismaClientKnownRequestError &&
+			error.code === 'P2025'
+		) {
+			throw new NotFoundError('Comment not found', { cause: error })
+		}
+
 		throw error
 	}
 }

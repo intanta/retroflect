@@ -1,23 +1,100 @@
-import { createCookieSessionStorage } from 'react-router'
+import { type Session, createCookieSessionStorage, data } from 'react-router'
 
 type SessionData = {
 	userId: string
-	isHost: boolean
+	hostOf: string[]
 }
 
 type SessionFlashData = {
 	error: string
 }
 
+const SESSION_SECRET = process.env.SESSION_SECRET
+
+if (!SESSION_SECRET) {
+	throw new Error('SESSION_SECRET must be set')
+}
+
+const MAX_RETROS_PER_HOST = 3
+
 const { getSession, commitSession, destroySession } = createCookieSessionStorage<
 	SessionData,
 	SessionFlashData
 >({
-	// a Cookie from `createCookie` or the CookieOptions to create one
 	cookie: {
 		name: 'rf_session',
-		maxAge: 7200,
+		maxAge: 60 * 60 * 24 * 14, // 2 weeks (usual sprint length)
+		secrets: [SESSION_SECRET],
+		sameSite: 'lax',
+		path: '/',
+		httpOnly: true,
+		secure: process.env.NODE_ENV === 'production',
 	},
 })
 
-export { getSession, commitSession, destroySession }
+const getUserSession = async (request: Request) => {
+	const session = await getSession(request.headers.get('Cookie'))
+
+	const userId = session.get('userId')
+
+	return { session, userId }
+}
+
+const ensureUserId = (session: Session<SessionData>) => {
+	const existingUserId = session.get('userId')
+
+	if (existingUserId) {
+		return existingUserId
+	}
+
+	const newUserId = crypto.randomUUID()
+	session.set('userId', newUserId)
+
+	return newUserId
+}
+
+const isHostOf = (session: Session<SessionData>, retroId: string) => {
+	const hostOf = session.get('hostOf') ?? []
+
+	return hostOf.includes(retroId)
+}
+
+const addHostOf = (session: Session<SessionData>, retroId: string) => {
+	const currentHostOf = session.get('hostOf') ?? []
+
+	const updatedHostOf = [...currentHostOf, retroId].slice(-MAX_RETROS_PER_HOST)
+
+	session.set('hostOf', updatedHostOf)
+}
+
+const removeHostOf = (session: Session<SessionData>, retroId: string) => {
+	const currentHostOf = session.get('hostOf') ?? []
+
+	if (currentHostOf.includes(retroId)) {
+		session.set(
+			'hostOf',
+			currentHostOf.filter((id) => id !== retroId),
+		)
+	}
+}
+
+const requireHost = async (request: Request, retroId: string) => {
+	const { session, userId } = await getUserSession(request)
+
+	if (!isHostOf(session, retroId)) {
+		throw data('Only the host can do this', { status: 403 })
+	}
+
+	return { session, userId }
+}
+
+export {
+	getUserSession,
+	ensureUserId,
+	commitSession,
+	destroySession,
+	addHostOf,
+	isHostOf,
+	requireHost,
+	removeHostOf,
+}

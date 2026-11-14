@@ -12,7 +12,12 @@ import { CopyIcon } from '~/components/Icons/CopyIcon'
 import { CircledCheckIcon } from '~/components/Icons/CircledCheckIcon'
 
 import { db } from '~/lib/db.server'
-import { getSession, commitSession } from '~/lib/session.server'
+import {
+	getUserSession,
+	commitSession,
+	addHostOf,
+	ensureUserId,
+} from '~/lib/session.server'
 
 export const meta: MetaFunction = () => {
 	return [
@@ -35,7 +40,6 @@ export async function action({ request }: ActionFunctionArgs) {
 	const sprint = formData.get('sprint') as string
 	const columns = formData.getAll('column') as string[]
 	const retroCategories = columns.map((column) => ({ name: column }))
-	const userId = formData.get('uuid') as string
 
 	try {
 		const newRetro = await db.retro.create({
@@ -48,10 +52,10 @@ export async function action({ request }: ActionFunctionArgs) {
 			},
 		})
 
-		const session = await getSession(request.headers.get('Cookie'))
+		const { session } = await getUserSession(request)
 
-		session.set('userId', userId)
-		session.set('isHost', true)
+		ensureUserId(session)
+		addHostOf(session, newRetro.id)
 
 		return data(
 			{ retroId: newRetro.id },
@@ -155,7 +159,6 @@ export default function Create({ actionData }: CreateRetroProps) {
 								defaultValue="Gratitudes"
 							/>
 						</fieldset>
-						<input type="hidden" name="uuid" value={crypto.randomUUID()} />
 						<Button
 							type="submit"
 							variant="primary"

@@ -1,12 +1,11 @@
 import {
 	type MetaFunction,
-	type LoaderFunctionArgs,
-	type ActionFunctionArgs,
 	data,
 	useFetcher,
 	useRouteError,
 	redirect,
 } from 'react-router'
+import type { Route } from './+types/vote'
 import { useState, useMemo } from 'react'
 import { z } from 'zod'
 
@@ -67,8 +66,7 @@ const loaderDataSchema = z.object({
 	columns: columnListSchema,
 })
 
-export async function loader({ params }: LoaderFunctionArgs) {
-	// TODO error handling
+export async function loader({ params }: Route.LoaderArgs) {
 	const { id } = params
 
 	const retro = await db.retro.findUnique({
@@ -80,13 +78,17 @@ export async function loader({ params }: LoaderFunctionArgs) {
 		},
 	})
 
-	if (retro?.status === 'REFLECT') {
+	if (!retro) {
+		throw data('No retro found', { status: 404 })
+	}
+
+	if (retro.status === 'REFLECT') {
 		throw data({
 			message: 'Please wait, your retro board is not ready for voting yet.',
 		})
 	}
 
-	if (retro?.status === 'REVIEW') {
+	if (retro.status === 'REVIEW') {
 		return redirect(`/board/${id}/review`)
 	}
 
@@ -104,7 +106,7 @@ export async function loader({ params }: LoaderFunctionArgs) {
 	})
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export async function action({ request }: Route.ActionArgs) {
 	const formData = await request.formData()
 
 	const commentId = formData.get('commentId') as string

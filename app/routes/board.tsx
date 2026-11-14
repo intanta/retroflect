@@ -1,7 +1,5 @@
 import {
 	type MetaFunction,
-	type LoaderFunctionArgs,
-	type ActionFunctionArgs,
 	data,
 	Form,
 	Link,
@@ -9,11 +7,18 @@ import {
 	redirect,
 	useParams,
 } from 'react-router'
+import type { Route } from './+types/board'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 
 import { db } from '~/lib/db.server'
-import { getSession } from '~/lib/session.server'
+import {
+	getUserSession,
+	isHostOf,
+	requireHost,
+	commitSession,
+	removeHostOf,
+} from '~/lib/session.server'
 import { supabase } from '~/lib/supabase'
 import { Button } from '~/components/Button'
 import type { RouteHandle } from '~/root'
@@ -29,7 +34,7 @@ const loaderDataSchema = z.object({
 	status: z.string(),
 })
 
-export async function loader({ params, request }: LoaderFunctionArgs) {
+export async function loader({ params, request }: Route.LoaderArgs) {
 	const { id } = params
 
 	// get status, team, sprint by retro id
@@ -42,16 +47,22 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
 		},
 	})
 
-	const session = await getSession(request.headers.get('Cookie'))
+	if (!retro) {
+		throw data('No retro found', { status: 404 })
+	}
+
+	const { session } = await getUserSession(request)
 
 	return data({
-		isHost: session.get('isHost'),
-		status: retro?.status,
+		isHost: isHostOf(session, id),
+		status: retro.status,
 	})
 }
 
-export async function action({ request, params }: ActionFunctionArgs) {
+export async function action({ request, params }: Route.ActionArgs) {
 	const { id } = params
+
+	const { session } = await requireHost(request, id)
 
 	const formData = await request.formData()
 
@@ -77,7 +88,13 @@ export async function action({ request, params }: ActionFunctionArgs) {
 
 		// TODO handle this better
 		if (nextRetroStep === 'CLOSED') {
-			return redirect('/closed')
+			removeHostOf(session, id)
+
+			return redirect('/closed', {
+				headers: {
+					'Set-Cookie': await commitSession(session),
+				},
+			})
 		}
 
 		return redirect(nextRetroStep.toLowerCase())
