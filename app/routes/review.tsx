@@ -1,16 +1,11 @@
-import {
-	type MetaFunction,
-	type LoaderFunctionArgs,
-	type ActionFunctionArgs,
-	data,
-	useFetcher,
-	useRouteError,
-} from 'react-router'
+import { type MetaFunction, data, useFetcher, useRouteError } from 'react-router'
+import type { Route } from './+types/review'
+
 import { useEffect, useState, useRef } from 'react'
 import { z } from 'zod'
 
 import { db } from '~/lib/db.server'
-import { getSession } from '~/lib/session.server'
+import { getUserSession, isHostOf, requireHost } from '~/lib/session.server'
 
 import { Button } from '~/components/Button'
 import { DownloadIcon } from '~/components/Icons/DownloadIcon'
@@ -81,30 +76,29 @@ const loaderDataSchema = z.object({
 	isHost: z.boolean(),
 })
 
-export async function loader({ params, request }: LoaderFunctionArgs) {
+export async function loader({ params, request }: Route.LoaderArgs) {
 	const { id } = params
 
-	if (!id) {
-		// TODO throw error?
-		return null
+	const retro = await db.retro.findUnique({
+		where: {
+			id,
+		},
+		select: {
+			status: true,
+		},
+	})
+
+	if (!retro) {
+		throw data('No retro found', { status: 404 })
+	}
+
+	if (retro.status !== 'REVIEW') {
+		throw data({
+			message: 'Please wait, your retro board is not ready for review yet.',
+		})
 	}
 
 	try {
-		const retro = await db.retro.findUnique({
-			where: {
-				id,
-			},
-			select: {
-				status: true,
-			},
-		})
-
-		if (retro?.status !== 'REVIEW') {
-			throw data({
-				message: 'Please wait, your retro board is not ready for review yet.',
-			})
-		}
-
 		const comments = await getCommentsForReview({ retroId: id })
 
 		const actionItems = await db.action.findMany({
@@ -118,9 +112,9 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
 			],
 		})
 
-		const session = await getSession(request.headers.get('Cookie'))
+		const { session } = await getUserSession(request)
 
-		return data({ isHost: session.get('isHost'), comments, actionItems })
+		return data({ isHost: isHostOf(session, id), comments, actionItems })
 	} catch (error) {
 		logError(error, 'review loader: ')
 		// TODO create an error boundary
@@ -130,11 +124,8 @@ export async function loader({ params, request }: LoaderFunctionArgs) {
 	}
 }
 
-export async function action({ params, request }: ActionFunctionArgs) {
-	if (!params.id) {
-		// TODO throw error?
-		return null
-	}
+export async function action({ params, request }: Route.ActionArgs) {
+	await requireHost(request, params.id)
 
 	const formData = await request.formData()
 

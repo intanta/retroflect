@@ -1,15 +1,10 @@
-import {
-	type MetaFunction,
-	type LoaderFunctionArgs,
-	type ActionFunctionArgs,
-	data,
-	useFetcher,
-} from 'react-router'
+import { type MetaFunction, data, useFetcher } from 'react-router'
+import type { Route } from './+types/reflect'
 import { useEffect, useState } from 'react'
 import { z } from 'zod'
 
 import { db } from '~/lib/db.server'
-import { getSession } from '~/lib/session.server'
+import { getUserSession, commitSession, ensureUserId } from '~/lib/session.server'
 
 import { BoardColumn } from '~/components/BoardColumn'
 
@@ -22,6 +17,7 @@ import {
 } from '~/services/types'
 
 import { logError } from '~/utils/helpers'
+import { NotFoundError } from '~/lib/errors'
 
 export const meta: MetaFunction = () => {
 	return [
@@ -40,12 +36,12 @@ const actionDataSchema = z.object({
 	error: z.string().nullable(),
 })
 
-export async function loader({ request, params }: LoaderFunctionArgs) {
+export async function loader({ request, params }: Route.LoaderArgs) {
 	const { id } = params
 
 	try {
-		const session = await getSession(request.headers.get('Cookie'))
-		// TODO make sure we have userId, if not - create?
+		const { session } = await getUserSession(request)
+		const userId = ensureUserId(session)
 
 		const columns = await db.category.findMany({
 			where: {
@@ -54,7 +50,8 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 		})
 		const comments = await db.comment.findMany({
 			where: {
-				userId: session.get('userId'),
+				userId,
+				category: { retroId: id },
 			},
 			orderBy: [
 				{
@@ -63,7 +60,14 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 			],
 		})
 
-		return data({ columns, comments })
+		return data(
+			{ columns, comments },
+			{
+				headers: {
+					'Set-Cookie': await commitSession(session),
+				},
+			},
+		)
 	} catch (error) {
 		logError(error, 'Reflect loader: ')
 
@@ -78,20 +82,22 @@ export async function loader({ request, params }: LoaderFunctionArgs) {
 	}
 }
 
-export async function action({ request }: ActionFunctionArgs) {
+export async function action({ request }: Route.ActionArgs) {
 	const formData = await request.formData()
 
 	const intent = formData.get('_intent') as string
 
-	try {
-		const session = await getSession(request.headers.get('Cookie'))
-		const userId = session.get('userId')!
+	const { userId } = await getUserSession(request)
 
+	if (!userId) {
+		throw data('No user id present', { status: 403 })
+	}
+
+	try {
 		if (intent === 'delete') {
-			// TODO maybe delete only if userId matches?
 			const commentId = formData.get('commentId') as string
 
-			await deleteComment({ commentId })
+			await deleteComment({ commentId, userId })
 
 			return data({ success: true, error: null })
 		}
@@ -124,6 +130,7 @@ export async function action({ request }: ActionFunctionArgs) {
 			await editComment({
 				commentId,
 				newText: commentToSave,
+				userId,
 			})
 
 			return data({ success: true, error: null })
@@ -137,6 +144,16 @@ export async function action({ request }: ActionFunctionArgs) {
 			{ status: 400 },
 		)
 	} catch (error) {
+		if (error instanceof NotFoundError) {
+			return data(
+				{
+					success: false,
+					error: 'Comment not found',
+				},
+				{ status: 404 },
+			)
+		}
+
 		logError(error, 'Reflect action: ')
 
 		return data(

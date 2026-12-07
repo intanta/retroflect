@@ -7,7 +7,7 @@ import {
 } from 'react-router'
 
 import { db } from '~/lib/db.server'
-import { getSession, commitSession } from '~/lib/session.server'
+import { getUserSession, commitSession, ensureUserId } from '~/lib/session.server'
 
 import { logError } from '~/utils/helpers'
 import { Button } from '~/components/Button'
@@ -22,13 +22,17 @@ export const meta: MetaFunction = () => {
 export async function action({ request }: ActionFunctionArgs) {
 	const formData = await request.formData()
 
-	const retroId = formData.get('retro-id') as string
-	const userId = formData.get('uuid') as string
+	const retroId = formData.get('retro-id')
+	if (typeof retroId !== 'string' || !retroId.trim()) {
+		return data({ errorMessage: 'Please enter a retro ID.' }, { status: 400 })
+	}
+
+	const trimmedRetroId = retroId.trim()
 
 	try {
 		const retro = await db.retro.findUnique({
 			where: {
-				id: retroId.trim(),
+				id: trimmedRetroId,
 			},
 			select: {
 				status: true,
@@ -49,11 +53,10 @@ export async function action({ request }: ActionFunctionArgs) {
 			})
 		}
 
-		const session = await getSession(request.headers.get('Cookie'))
+		const { session } = await getUserSession(request)
+		ensureUserId(session)
 
-		session.set('userId', userId)
-
-		return redirect(`/board/${retroId}/${retro.status.toLowerCase()}`, {
+		return redirect(`/board/${trimmedRetroId}/${retro.status.toLowerCase()}`, {
 			headers: {
 				'Set-Cookie': await commitSession(session),
 			},
@@ -87,7 +90,6 @@ export default function Join({ actionData }) {
 						id="retro-id"
 						name="retro-id"
 					/>
-					<input type="hidden" name="uuid" value={crypto.randomUUID()} />
 					<Button
 						type="submit"
 						variant="primary"

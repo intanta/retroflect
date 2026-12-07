@@ -32,6 +32,26 @@ npm run dev
 
 Your application will be available at `http://localhost:3000`.
 
+## Updating dependencies
+
+Dependencies are pinned to exact versions, and CI runs `npm ci` on Linux, so `package-lock.json` must work on Linux, not only on your machine.
+
+**After any local lockfile change** (`npm install <pkg>`, `npm update`, …), run:
+
+```bash
+npm run lockfile:check
+```
+
+npm on macOS sometimes drops lockfile entries for packages that are only needed on other platforms. Known case: the top-level `@emnapi/core`, `@emnapi/runtime` and `@emnapi/wasi-threads` entries (peers of `@napi-rs/wasm-runtime`, which Tailwind's wasm build pulls in). `npm ci` still passes on macOS, but CI and Vercel fail at the install step without a clear reason. This has happened twice (commits `87e20f8` and `559bf06`).
+
+If the check fails:
+
+1. Copy the missing `node_modules/...` entries back into `package-lock.json` from the lockfile on `main`, or from a Dependabot PR that changed the same packages. Also copy their own dependencies that are missing (for `@emnapi/core`, that is `@emnapi/wasi-threads`).
+2. Run `npm run lockfile:check` and `npm ci` again.
+3. Check that `git diff package-lock.json` only adds those entries.
+
+The same check runs in CI before `npm ci`.
+
 ## Building for Production
 
 Create a production build:
