@@ -4,5 +4,11 @@
 		"package": "deepmerge-ts",
 		"reason": "Reached only through prisma -> @prisma/config, which merges our own Prisma config when the CLI runs (generate/migrate); no untrusted input. All Prisma 6.x versions are affected; the fix is Prisma 7, planned for Phase 3 (moving Prisma into apps/api).",
 		"expires": "2027-02-09"
+	},
+	{
+		"id": "GHSA-7589-6fvf-x4pw",
+		"package": "effect",
+		"reason": "Reached only through prisma -> @prisma/config, which pins effect 3.21.0 and uses it when the CLI loads our own Prisma config (generate/migrate); no untrusted input reaches Schema.TemplateLiteral. The fix is Prisma 7, planned for Phase 3 (moving Prisma into apps/api).",
+		"expires": "2027-02-09"
 	}
 ]
