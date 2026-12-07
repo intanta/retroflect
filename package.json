@@ -8,7 +8,8 @@
     "dev": "prisma generate && cross-env NODE_ENV=development react-router dev",
     "start": "cross-env NODE_ENV=production react-router-serve ./build/server/index.js",
     "typecheck": "prisma generate && react-router typegen && tsc",
-    "audit:check": "node scripts/audit-check.mjs"
+    "audit:check": "node scripts/audit-check.mjs",
+    "lockfile:check": "node scripts/check-lockfile.mjs"
   },
   "engines": {
     "node": "24.x"

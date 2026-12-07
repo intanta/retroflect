@@ -31,6 +31,10 @@ jobs:
       - name: Check dependencies are pinned
         run: node scripts/check-pinned.mjs
 
+      # Clear error for a lockfile that npm on macOS broke for Linux (see README → Updating dependencies).
+      - name: Check lockfile has required peer dependencies
+        run: node scripts/check-lockfile.mjs
+
       # Fails if package.json and package-lock.json disagree. No lifecycle scripts run (.npmrc).
       - name: Install
         run: npm ci
