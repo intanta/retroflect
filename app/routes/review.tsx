@@ -5,7 +5,7 @@ import { useEffect, useState, useRef } from 'react'
 import { z } from 'zod'
 
 import { db } from '~/lib/db.server'
-import { getUserSession, isHostOf, requireHost } from '~/lib/session.server'
+import { isHostOf, requireHost, sessionContext } from '~/lib/session.server'
 
 import { Button } from '~/components/Button'
 import { DownloadIcon } from '~/components/Icons/DownloadIcon'
@@ -76,7 +76,7 @@ const loaderDataSchema = z.object({
 	isHost: z.boolean(),
 })
 
-export async function loader({ params, request }: Route.LoaderArgs) {
+export async function loader({ params, context }: Route.LoaderArgs) {
 	const { id } = params
 
 	const retro = await db.retro.findUnique({
@@ -112,7 +112,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 			],
 		})
 
-		const { session } = await getUserSession(request)
+		const session = context.get(sessionContext)
 
 		return data({ isHost: isHostOf(session, id), comments, actionItems })
 	} catch (error) {
@@ -124,8 +124,10 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 	}
 }
 
-export async function action({ params, request }: Route.ActionArgs) {
-	await requireHost(request, params.id)
+export async function action({ params, request, context }: Route.ActionArgs) {
+	const session = context.get(sessionContext)
+
+	requireHost(session, params.id)
 
 	const formData = await request.formData()
 

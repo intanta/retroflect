@@ -7,7 +7,6 @@ import {
 } from 'react-router'
 
 import { db } from '~/lib/db.server'
-import { getUserSession, commitSession, ensureUserId } from '~/lib/session.server'
 
 import { logError } from '~/utils/helpers'
 import { Button } from '~/components/Button'
@@ -53,14 +52,7 @@ export async function action({ request }: ActionFunctionArgs) {
 			})
 		}
 
-		const { session } = await getUserSession(request)
-		ensureUserId(session)
-
-		return redirect(`/board/${trimmedRetroId}/${retro.status.toLowerCase()}`, {
-			headers: {
-				'Set-Cookie': await commitSession(session),
-			},
-		})
+		return redirect(`/board/${trimmedRetroId}/${retro.status.toLowerCase()}`)
 	} catch (error) {
 		logError(error, 'join: ')
 
