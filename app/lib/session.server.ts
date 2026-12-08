@@ -1,4 +1,10 @@
-import { type Session, createCookieSessionStorage, data } from 'react-router'
+import {
+	type Session,
+	type MiddlewareFunction,
+	createCookieSessionStorage,
+	data,
+	createContext,
+} from 'react-router'
 
 type SessionData = {
 	userId: string
@@ -78,14 +84,29 @@ const removeHostOf = (session: Session<SessionData>, retroId: string) => {
 	}
 }
 
-const requireHost = async (request: Request, retroId: string) => {
-	const { session, userId } = await getUserSession(request)
-
+const requireHost = (session: Session<SessionData>, retroId: string) => {
 	if (!isHostOf(session, retroId)) {
 		throw data('Only the host can do this', { status: 403 })
 	}
+}
 
-	return { session, userId }
+const sessionContext = createContext<Session<SessionData>>()
+
+const sessionMiddleware: MiddlewareFunction<Response> = async (
+	{ request, context },
+	next,
+) => {
+	const { session } = await getUserSession(request)
+
+	ensureUserId(session)
+
+	context.set(sessionContext, session)
+
+	const response = await next()
+
+	response.headers.append('Set-Cookie', await commitSession(session))
+
+	return response
 }
 
 export {
@@ -97,4 +118,6 @@ export {
 	isHostOf,
 	requireHost,
 	removeHostOf,
+	sessionContext,
+	sessionMiddleware,
 }

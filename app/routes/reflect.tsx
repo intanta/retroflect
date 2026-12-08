@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { z } from 'zod'
 
 import { db } from '~/lib/db.server'
-import { getUserSession, commitSession, ensureUserId } from '~/lib/session.server'
+import { sessionContext } from '~/lib/session.server'
 
 import { BoardColumn } from '~/components/BoardColumn'
 
@@ -36,12 +36,16 @@ const actionDataSchema = z.object({
 	error: z.string().nullable(),
 })
 
-export async function loader({ request, params }: Route.LoaderArgs) {
+export async function loader({ params, context }: Route.LoaderArgs) {
 	const { id } = params
 
 	try {
-		const { session } = await getUserSession(request)
-		const userId = ensureUserId(session)
+		const session = context.get(sessionContext)
+		const userId = session.get('userId')
+
+		if (!userId) {
+			throw data('No user id present', { status: 403 })
+		}
 
 		const columns = await db.category.findMany({
 			where: {
@@ -60,18 +64,11 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 			],
 		})
 
-		return data(
-			{ columns, comments },
-			{
-				headers: {
-					'Set-Cookie': await commitSession(session),
-				},
-			},
-		)
+		return data({ columns, comments })
 	} catch (error) {
 		logError(error, 'Reflect loader: ')
 
-		// TODO create an error boundary
+		// TODO create an error boundary and handle the 403 case appropriately
 		return data({
 			columns: [
 				{ id: '1', name: 'Something' },
@@ -82,12 +79,13 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 	}
 }
 
-export async function action({ request }: Route.ActionArgs) {
+export async function action({ request, context }: Route.ActionArgs) {
 	const formData = await request.formData()
 
 	const intent = formData.get('_intent') as string
 
-	const { userId } = await getUserSession(request)
+	const session = context.get(sessionContext)
+	const userId = session.get('userId')
 
 	if (!userId) {
 		throw data('No user id present', { status: 403 })

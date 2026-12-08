@@ -13,11 +13,11 @@ import { z } from 'zod'
 
 import { db } from '~/lib/db.server'
 import {
-	getUserSession,
 	isHostOf,
 	requireHost,
-	commitSession,
 	removeHostOf,
+	sessionContext,
+	sessionMiddleware,
 } from '~/lib/session.server'
 import { supabase } from '~/lib/supabase'
 import { Button } from '~/components/Button'
@@ -29,12 +29,14 @@ export const meta: MetaFunction = () => {
 	return [{ title: 'Retroflect - Retro in progress' }]
 }
 
+export const middleware: Route.MiddlewareFunction[] = [sessionMiddleware]
+
 const loaderDataSchema = z.object({
 	isHost: z.boolean(),
 	status: z.string(),
 })
 
-export async function loader({ params, request }: Route.LoaderArgs) {
+export async function loader({ params, context }: Route.LoaderArgs) {
 	const { id } = params
 
 	// get status, team, sprint by retro id
@@ -51,7 +53,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 		throw data('No retro found', { status: 404 })
 	}
 
-	const { session } = await getUserSession(request)
+	const session = context.get(sessionContext)
 
 	return data({
 		isHost: isHostOf(session, id),
@@ -59,10 +61,12 @@ export async function loader({ params, request }: Route.LoaderArgs) {
 	})
 }
 
-export async function action({ request, params }: Route.ActionArgs) {
+export async function action({ request, params, context }: Route.ActionArgs) {
 	const { id } = params
 
-	const { session } = await requireHost(request, id)
+	const session = context.get(sessionContext)
+
+	requireHost(session, id)
 
 	const formData = await request.formData()
 
@@ -90,11 +94,7 @@ export async function action({ request, params }: Route.ActionArgs) {
 		if (nextRetroStep === 'CLOSED') {
 			removeHostOf(session, id)
 
-			return redirect('/closed', {
-				headers: {
-					'Set-Cookie': await commitSession(session),
-				},
-			})
+			return redirect('/closed')
 		}
 
 		return redirect(nextRetroStep.toLowerCase())
